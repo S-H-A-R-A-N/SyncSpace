@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function authEmail() {
+      return request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    // User profiles: authenticated users can read profiles for collaboration display,
+    // but may only create or modify their own profile document.
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    // Documents: role-based access control (OWNER, EDITOR, VIEWER) + linkAccess enforcement.
+    match /documents/{documentId} {
+      function isOwner() {
+        return isSignedIn() && resource.data.ownerId == request.auth.uid;
+      }
+
+      function isEditor() {
+        return isSignedIn() && (
+          isOwner() ||
+          (authEmail() != '' &&
+            resource.data.editorEmails is list &&
+            authEmail() in resource.data.editorEmails) ||
+          resource.data.linkAccess == 'anyone_edit'
+        );
+      }
+
+      function isViewer() {
+        return isSignedIn() && (
+          isEditor() ||
+          (authEmail() != '' &&
+            resource.data.collaboratorEmails is list &&
+            authEmail() in resource.data.collaboratorEmails) ||
+          resource.data.linkAccess == 'anyone_view'
+        );
+      }
+
+      allow read: if isViewer();
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.title is string;
+
+      // Owners can update any document field (including sharing & trash).
+      // Editors can edit content/title/metadata, but cannot alter ownership, sharing, or trash state.
+      allow update: if isOwner() || (
+        isEditor()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ownerId',
+          'ownerEmail',
+          'collaborators',
+          'collaboratorEmails',
+          'editorEmails',
+          'viewerEmails',
+          'linkAccess',
+          'isTrashed'
+        ])
+      );
+
+      allow delete: if isOwner();
+    }
+
+    // Folders: private to folder owner
+    match /folders/{folderId} {
+      allow read: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Team Workspaces: accessible to workspace owner and listed members
+    match /workspaces/{workspaceId} {
+      function isWorkspaceMember() {
+        return isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          (authEmail() != '' &&
+            resource.data.memberEmails is list &&
+            authEmail() in resource.data.memberEmails)
+        );
+      }
+
+      allow read: if isWorkspaceMember();
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Activity logs: append-only for authenticated actor, readable by actor or workspace owner
+    match /activities/{activityId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.workspaceId == ('ws_' + request.auth.uid)
+      );
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

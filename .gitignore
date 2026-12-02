@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+client/.env
+client/.env.local
+server/.env
+server/.env.local
+
+# Build outputs
+client/dist/
+client/build/
+dist/
+build/
+
+# Service account keys & secrets
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Firebase emulator debug logs
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
